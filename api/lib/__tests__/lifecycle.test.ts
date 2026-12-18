@@ -293,6 +293,32 @@ describe('restoreFlow', () => {
     );
   });
 
+  it('keeps a name and description changed on the live file instead of the older _meta values', async () => {
+    const world = liveWorld();
+    const { deps } = makeDeps(world);
+    const original = deps.grail.fileInfo.getMockImplementation()!;
+    (deps.grail.fileInfo as jest.Mock).mockImplementation(async (p: string) => {
+      const info = await original(p);
+      return info && p === PATH ? { ...info, displayName: 'Renamed outside', description: 'New description' } : info;
+    });
+    const res = await restoreFlow({ path: PATH, backupPath: B1, expectedHash: await currentHash() }, deps);
+    expect(res).toMatchObject({ ok: true });
+    expect(deps.grail.uploadTable).toHaveBeenLastCalledWith(
+      PATH,
+      expect.anything(),
+      { lookupField: 'ip', displayName: 'Renamed outside', description: 'New description' },
+      true,
+    );
+  });
+
+  it('restores the current _meta columns into the backup (the preview does the same)', async () => {
+    const world = liveWorld();
+    const { deps } = makeDeps(world);
+    await restoreFlow({ path: PATH, backupPath: B1, expectedHash: await currentHash() }, deps);
+    // pinned on purpose: a column added after the backup comes back as an all-null column, and loadBackupPreview shows it too
+    expect(world.files.get(PATH)!.columns.map((c) => c.name)).toEqual(['ip', 'port', 'note']);
+  });
+
   it('restoring a deleted lookup (expectedHash null) clears deletedAt and makes no backup', async () => {
     const world = liveWorld();
     world.files.delete(PATH);
@@ -625,6 +651,28 @@ describe('listBackupsFlow', () => {
         { path: A, deletedAt: '2026-11-01T00:00:00.000Z', backups: 2 },
       ],
     });
+  });
+
+  it('without path: reads the _meta files with a bounded number in flight', async () => {
+    const names = Array.from({ length: 30 }, (_, i) => `/lookups/many/l${i}`);
+    const world: World = {
+      files: new Map<string, LookupTable>(names.map((n) => [metaPath(n), backupTable()])),
+      metas: new Map<string, LookupMeta>(names.map((n) => [n, { lookupField: 'ip', deletedAt: '2026-12-01T00:00:00.000Z' }])),
+    };
+    const { deps } = makeDeps(world);
+    let inFlight = 0;
+    let peak = 0;
+    deps.meta.readMeta.mockImplementation(async (p: string) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 1));
+      inFlight--;
+      return world.metas.get(p) ?? null;
+    });
+    const res = await listBackupsFlow({}, deps);
+    expect(res.ok && res.items).toHaveLength(30);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(8);
   });
 
   it('without path: a _meta without deletedAt whose lookup is gone is listed with deletedAt null', async () => {

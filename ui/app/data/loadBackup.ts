@@ -1,7 +1,8 @@
 import { assertCompleteResult } from '../../../shared/complete';
-import { isValidLookupPath, originalPathFromBackup } from '../../../shared/paths';
+import { metaFromRow } from '../../../shared/meta';
+import { isValidLookupPath, metaPath, originalPathFromBackup } from '../../../shared/paths';
 import { fileInfoFromRecord } from '../../../shared/query';
-import { tableFromQueryResult } from '../../../shared/serialize';
+import { mergeMetaColumns, tableFromQueryResult } from '../../../shared/serialize';
 import type { LookupTable } from '../../../shared/types';
 import type { QueryRunner } from './loadLookup';
 
@@ -24,7 +25,19 @@ export async function loadBackupPreview(backupPath: string, q: QueryRunner): Pro
     if (q.isMissing(e)) return { status: 'missing' };
     throw e;
   }
-  const table = tableFromQueryResult(loaded.records, loaded.types);
+  const raw = tableFromQueryResult(loaded.records, loaded.types);
+  // Restoring merges the lookup's _meta columns into the backup (columns that were null in every row are not
+  // in the file). The preview does the same, so it shows exactly what a restore writes. No _meta, or one that
+  // cannot be read: no merge, as in a restore.
+  let metaColumns;
+  try {
+    const metaResult = await q.run(`load "${metaPath(original)}"`);
+    const metaTable = tableFromQueryResult(metaResult.records, metaResult.types);
+    metaColumns = metaFromRow(metaTable.rows.find((r) => r.key === 'meta'))?.columns;
+  } catch {
+    metaColumns = undefined;
+  }
+  const table = mergeMetaColumns(raw, metaColumns);
   try {
     assertCompleteResult(loaded.records.length, loaded.notifications, file?.records ?? null);
   } catch (e) {

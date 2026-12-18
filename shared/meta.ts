@@ -8,11 +8,17 @@ function isColumn(v: unknown): v is Column {
   return typeof name === 'string' && isValidColumnName(name) && isSupportedType(type);
 }
 
+/** The most columns a lookup can have in the editor; the same limit applies to a save and to the stored schema. */
+export const MAX_COLUMNS = 128;
+
 function parseColumns(v: unknown): Column[] | undefined {
   if (typeof v !== 'string') return undefined;
   try {
     const parsed: unknown = JSON.parse(v);
-    return Array.isArray(parsed) && parsed.every(isColumn) ? parsed : undefined;
+    if (!Array.isArray(parsed) || parsed.length > MAX_COLUMNS || !parsed.every(isColumn)) return undefined;
+    // Only the name and type are kept, and a name may appear once: a hand-edited _meta must not smuggle in more.
+    const columns = parsed.map((c): Column => ({ name: c.name, type: c.type }));
+    return new Set(columns.map((c) => c.name)).size === columns.length ? columns : undefined;
   } catch {
     return undefined;
   }

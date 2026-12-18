@@ -1,4 +1,4 @@
-import { metaFromRow } from '../meta';
+import { MAX_COLUMNS, metaFromRow } from '../meta';
 
 describe('metaFromRow', () => {
   it('maps a full meta row', () => {
@@ -46,5 +46,27 @@ describe('metaFromRow', () => {
   it('returns null without a string lookupField or for another key', () => {
     expect(metaFromRow({ key: 'meta', lookupField: null })).toBeNull();
     expect(metaFromRow({ key: 'other', lookupField: 'ip' })).toBeNull();
+  });
+});
+
+describe('metaFromRow: columns schema', () => {
+  const cols = (n: number) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ name: `c${i}`, type: 'string' })));
+
+  it('accepts up to MAX_COLUMNS columns and ignores more', () => {
+    expect(metaFromRow({ key: 'meta', lookupField: 'c0', columns: cols(MAX_COLUMNS) })?.columns).toHaveLength(MAX_COLUMNS);
+    expect(metaFromRow({ key: 'meta', lookupField: 'c0', columns: cols(MAX_COLUMNS + 1) })).toEqual({ lookupField: 'c0' });
+  });
+
+  it('ignores a schema with a duplicate column name', () => {
+    const columns = JSON.stringify([
+      { name: 'a', type: 'string' },
+      { name: 'a', type: 'long' },
+    ]);
+    expect(metaFromRow({ key: 'meta', lookupField: 'a', columns })).toEqual({ lookupField: 'a' });
+  });
+
+  it('keeps only name and type of each column', () => {
+    const columns = JSON.stringify([{ name: 'a', type: 'string', extra: 'x' }]);
+    expect(metaFromRow({ key: 'meta', lookupField: 'a', columns })?.columns).toEqual([{ name: 'a', type: 'string' }]);
   });
 });

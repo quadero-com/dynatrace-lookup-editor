@@ -48,5 +48,6 @@ export type SaveErrorCode =
 
 export type SaveResult =
   /** removedBackups: old backups deleted because more than 10 are kept (save and restore only). */
-  | { ok: true; versionHash: string; warnings: string[]; removedBackups?: string[] }
+  /** reloadNeeded: the metadata was not written, so versionHash does not match what a reload computes. */
+  | { ok: true; versionHash: string; warnings: string[]; removedBackups?: string[]; reloadNeeded?: boolean }
   | { ok: false; code: SaveErrorCode; message: string };

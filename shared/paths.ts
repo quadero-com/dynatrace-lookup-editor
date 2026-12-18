@@ -7,7 +7,7 @@ const BACKUP_NAME = /^b\d{8}T\d{9}Z$/;
 export function isValidLookupPath(p: string): boolean {
   if (typeof p !== 'string' || p.length > MAX_PATH) return false;
   if (!/^[a-zA-Z0-9\-_./]+$/.test(p)) return false;
-  if (!p.startsWith(ROOT)) return false;
+  if (!p.startsWith(ROOT + '/')) return false;
   if (!/[a-zA-Z0-9]$/.test(p)) return false;
   const parts = p.split('/'); // first element is '' (leading slash)
   if (parts.length < 3) return false; // at least 2 slashes

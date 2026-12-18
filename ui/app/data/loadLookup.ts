@@ -4,7 +4,7 @@ import { metaFromRow } from '../../../shared/meta';
 import { backupDir, isEditablePath, metaPath } from '../../../shared/paths';
 import { fileInfoFromRecord, type FileInfo, type QueryOutput } from '../../../shared/query';
 import { mergeMetaColumns, tableFromQueryResult } from '../../../shared/serialize';
-import type { LookupMeta, LookupTable, Row } from '../../../shared/types';
+import type { LookupMeta, LookupTable } from '../../../shared/types';
 
 export interface QueryRunner {
   run(dql: string): Promise<QueryOutput>;
@@ -65,8 +65,9 @@ export async function loadForEditing(path: string, q: QueryRunner): Promise<Load
       'To edit it, ask your Dynatrace administrator for read, write and delete permission on that folder.';
     return { status: 'ok', table: raw, meta: null, file, versionHash: null, readOnlyReason: reason };
   }
-  const metaRow = (metaResult?.records as Row[] | undefined)?.find((r) => r?.key === 'meta');
-  const meta = metaFromRow(metaRow);
+  // Parsed with the same function as the server (loadSmall), so both read _meta identically.
+  const metaTable = metaResult ? tableFromQueryResult(metaResult.records, metaResult.types) : null;
+  const meta = metaFromRow(metaTable?.rows.find((r) => r.key === 'meta'));
 
   const raw = tableFromQueryResult(loaded.records, loaded.types);
   const table = mergeMetaColumns(raw, meta?.columns);

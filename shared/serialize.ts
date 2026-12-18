@@ -14,6 +14,14 @@ function setOwn(row: Row, name: string, value: Cell): void {
   Object.defineProperty(row, name, { value, enumerable: true, writable: true, configurable: true });
 }
 
+/**
+ * The cell of a row, own properties only: a column called `toString` or `valueOf` must not read
+ * Object.prototype when the row lacks that key (it counts as null, like any missing cell).
+ */
+export function cellOf(row: Row, name: string): Cell | undefined {
+  return Object.prototype.hasOwnProperty.call(row, name) ? row[name] : undefined;
+}
+
 const SUPPORTED: ReadonlySet<string> = new Set(['string', 'long', 'double', 'boolean', 'timestamp']);
 
 /** True for the column types the editor can read and write. */
@@ -192,7 +200,7 @@ export function toJsonl(table: LookupTable): string {
       (row) =>
         '{' +
         table.columns
-          .map((c) => `${JSON.stringify(c.name)}:${cellJson(c.type, row[c.name], c.name)}`)
+          .map((c) => `${JSON.stringify(c.name)}:${cellJson(c.type, cellOf(row, c.name), c.name)}`)
           .join(',') +
         '}',
     )

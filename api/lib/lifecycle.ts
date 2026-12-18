@@ -175,9 +175,14 @@ async function runRestore(req: RestoreRequest, deps: LifecycleDeps): Promise<Sav
   }
   if (!lookupField) return fail('INVALID', `The lookup field of backup ${backupPath} is unknown`);
 
+  // A live lookup keeps the name and description on its file (they may have been changed outside the app);
+  // _meta is the fallback, and the only source for a deleted lookup.
+  const live = req.expectedHash !== null ? await deps.grail.fileInfo(path) : null;
+  const displayName = live?.displayName ?? meta?.displayName;
+  const description = live?.description ?? meta?.description;
   const restoredMeta: LookupMeta = { lookupField };
-  if (meta?.displayName !== undefined) restoredMeta.displayName = meta.displayName;
-  if (meta?.description !== undefined) restoredMeta.description = meta.description;
+  if (displayName !== undefined && displayName !== null) restoredMeta.displayName = displayName;
+  if (description !== undefined && description !== null) restoredMeta.description = description;
   return saveFlow({ path, table, meta: restoredMeta, expectedHash: req.expectedHash }, deps);
 }
 
@@ -286,14 +291,31 @@ export async function cleanupFlow(req: CleanupRequest | undefined, deps: Lifecyc
   return { expired, removed, warnings };
 }
 
+/** Reading one _meta is a query of its own; a few at a time keeps a long list of deleted lookups within the function's time. */
+const META_READ_CONCURRENCY = 8;
+
+/** Like Promise.all(items.map(fn)), but with at most `limit` calls in flight. The result keeps the input order. */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
 async function listDeleted(deps: LifecycleDeps): Promise<DeletedLookupItem[]> {
   const { backupFiles, absent } = await scanLookups(deps);
-  const items: DeletedLookupItem[] = [];
-  for (const path of absent) {
+  const found = await mapLimit(absent, META_READ_CONCURRENCY, async (path) => {
     const meta = await deps.meta.readMeta(path);
-    if (!meta) continue;
-    items.push({ path, deletedAt: meta.deletedAt ?? null, backups: ownBackups(path, backupFiles).length });
-  }
+    if (!meta) return null;
+    return { path, deletedAt: meta.deletedAt ?? null, backups: ownBackups(path, backupFiles).length };
+  });
+  const items = found.filter((i): i is DeletedLookupItem => i !== null);
   // Latest deletion first; not yet stamped (unknown) first, since those were seen gone most recently.
   const key = (d: string | null) => d ?? '\uffff';
   return items.sort((a, b) => (key(a.deletedAt) < key(b.deletedAt) ? 1 : key(a.deletedAt) > key(b.deletedAt) ? -1 : 0));

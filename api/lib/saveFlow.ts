@@ -1,7 +1,8 @@
 import { versionHash } from '../../shared/hash';
+import { MAX_COLUMNS } from '../../shared/meta';
 import { backupDir, isEditablePath } from '../../shared/paths';
 import { backupsToPrune } from '../../shared/retention';
-import { buildParsePattern, isSupportedType, toJsonl } from '../../shared/serialize';
+import { buildParsePattern, cellOf, isSupportedType, toJsonl } from '../../shared/serialize';
 import type { LookupMeta, LookupTable, QueryTypeBucket, SaveRequest, SaveResult } from '../../shared/types';
 import { descriptiveProblem, duplicateKeys } from '../../shared/validate';
 import {
@@ -34,7 +35,6 @@ export interface SaveDeps {
   now(): Date;
 }
 
-const MAX_COLUMNS = 128;
 const MAX_LISTED_ROWS = 20;
 
 const isObject = (v: unknown): v is object => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -84,7 +84,7 @@ function typeMismatch(table: LookupTable, result: { numberOfRecords: number; typ
   }
   for (const c of table.columns) {
     if (seen.has(c.name)) continue;
-    if (table.rows.some((r) => r[c.name] !== null && r[c.name] !== undefined)) {
+    if (table.rows.some((r) => cellOf(r, c.name) !== null && cellOf(r, c.name) !== undefined)) {
       return `Column "${c.name}" was not recognized by Grail`;
     }
   }
@@ -206,7 +206,7 @@ async function run(req: SaveRequest, deps: SaveDeps): Promise<SaveResult> {
     if (changed) return fail('CONFLICT', `${changed.message} Nothing was overwritten.${backupNote}`);
   }
 
-  let uploaded: { discardedDuplicates?: number };
+  let uploaded: { discardedDuplicates?: number; records?: number };
   try {
     uploaded = await deps.grail.uploadTable(req.path, req.table, req.meta, req.expectedHash !== null);
   } catch (e) {
@@ -220,17 +220,33 @@ async function run(req: SaveRequest, deps: SaveDeps): Promise<SaveResult> {
     );
   }
 
+  // Same check as for backups: Grail must have kept every row we sent.
+  if (typeof uploaded?.records === 'number' && uploaded.records !== req.table.rows.length) {
+    return fail(
+      'FAILED',
+      `The lookup was written, but Grail kept ${uploaded.records} of ${req.table.rows.length} rows.${backupNote || ' No backup exists (new lookup).'}`,
+    );
+  }
+
   const warnings: string[] = [];
+  let reloadNeeded = false;
   const savedMeta: LookupMeta = { ...req.meta, columns: req.table.columns, deletedAt: undefined };
   try {
     await deps.meta.writeMeta(req.path, savedMeta);
   } catch (e) {
     warnings.push(`Metadata could not be saved: ${reason(e)}`);
+    reloadNeeded = true; // the hash we return would not match what the server computes from the old _meta
   }
   const pruned = await prune(req.path, deps);
   warnings.push(...pruned.warnings);
 
-  return { ok: true, versionHash: await versionHash(req.table, savedMeta), warnings, removedBackups: pruned.removed };
+  return {
+    ok: true,
+    versionHash: await versionHash(req.table, savedMeta),
+    warnings,
+    removedBackups: pruned.removed,
+    ...(reloadNeeded ? { reloadNeeded } : {}),
+  };
 }
 
 /** The write path: validate, check for conflicts, back up the current version, write, record meta, prune. Never throws. */

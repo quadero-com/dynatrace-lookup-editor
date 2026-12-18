@@ -1,4 +1,4 @@
-import { tableFromQueryResult, toJsonl, buildParsePattern, isValidColumnName, mergeMetaColumns } from '../serialize';
+import { cellOf, tableFromQueryResult, toJsonl, buildParsePattern, isValidColumnName, mergeMetaColumns } from '../serialize';
 import { Column, LookupTable } from '../types';
 
 const m = (type: string) => ({ type }) as any;
@@ -203,5 +203,25 @@ describe('mergeMetaColumns', () => {
     const r = mergeMetaColumns(t, undefined);
     expect(r.columns).toEqual(t.columns);
     expect(r.rows).toEqual(t.rows);
+  });
+});
+
+describe('cells of columns named like Object.prototype members', () => {
+  const table: LookupTable = {
+    columns: [
+      { name: 'ip', type: 'string' },
+      { name: 'toString', type: 'string' },
+      { name: 'valueOf', type: 'long' },
+    ],
+    rows: [{ ip: 'a' }], // no own toString / valueOf cell
+  };
+
+  it('toJsonl writes null for a missing cell, not the inherited function', () => {
+    expect(toJsonl(table)).toBe('{"ip":"a","toString":null,"valueOf":null}');
+  });
+
+  it('cellOf reads own properties only', () => {
+    expect(cellOf({ ip: 'a' }, 'toString')).toBeUndefined();
+    expect(cellOf({ toString: 'x' }, 'toString')).toBe('x');
   });
 });

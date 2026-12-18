@@ -100,8 +100,13 @@ describe('resolveLookupField / resolveDescriptive', () => {
     expect(resolveLookupField(null, null)).toBeNull();
   });
 
-  it('displayName/description from meta, else from the file', () => {
-    expect(resolveDescriptive({ lookupField: 'ip', displayName: 'M' }, file)).toEqual({ displayName: 'M', description: 'FD' });
+  it('displayName/description from the file, else from meta', () => {
+    // A name changed outside the app is on the file; a stale _meta must not win and bring the old name back.
+    expect(resolveDescriptive({ lookupField: 'ip', displayName: 'M' }, file)).toEqual({ displayName: 'F', description: 'FD' });
+    expect(resolveDescriptive({ lookupField: 'ip', displayName: 'M', description: 'MD' }, { ...file, displayName: null, description: null })).toEqual({
+      displayName: 'M',
+      description: 'MD',
+    });
     expect(resolveDescriptive(null, null)).toEqual({});
   });
 });
@@ -117,11 +122,15 @@ describe('afterSave', () => {
     expect(afterSave({ ok: true, versionHash: 'h2', warnings: ['w'] })).toEqual({ kind: 'saved', versionHash: 'h2', warnings: ['w'] });
   });
 
-  it('reloads when the metadata could not be saved', () => {
-    expect(afterSave({ ok: true, versionHash: 'h2', warnings: ['Metadata could not be saved: boom'] })).toEqual({
+  it('reloads when the server says so (metadata not written), whatever the warning text', () => {
+    expect(afterSave({ ok: true, versionHash: 'h2', warnings: ['worded differently now'], reloadNeeded: true })).toEqual({
       kind: 'reload',
-      warnings: ['Metadata could not be saved: boom'],
+      warnings: ['worded differently now'],
     });
+  });
+
+  it('does not reload on a warning that merely looks like the old metadata text', () => {
+    expect(afterSave({ ok: true, versionHash: 'h2', warnings: ['Metadata could not be saved: boom'] })).toMatchObject({ kind: 'saved' });
   });
 
   it('passes errors on', () => {

@@ -363,11 +363,42 @@ describe('saveFlow: success', () => {
     expect(res).toMatchObject({ ok: false, code: 'FAILED', message: expect.stringMatching(/2.*backup|backup.*2/i) });
   });
 
-  it('meta write failure -> ok with warning', async () => {
+  it('meta write failure -> ok with warning and reloadNeeded', async () => {
     const { deps } = makeDeps();
     deps.meta.writeMeta.mockRejectedValue(new Error('nope'));
     const res = await saveFlow(await request(), deps);
-    expect(res).toMatchObject({ ok: true, warnings: ['Metadata could not be saved: nope'] });
+    expect(res).toMatchObject({ ok: true, warnings: ['Metadata could not be saved: nope'], reloadNeeded: true });
+  });
+
+  it('a successful save does not ask for a reload', async () => {
+    const { deps } = makeDeps();
+    expect(await saveFlow(await request(), deps)).not.toHaveProperty('reloadNeeded');
+  });
+
+  it('Grail keeping fewer rows than were sent -> FAILED, even without reported duplicates', async () => {
+    const { deps } = makeDeps();
+    deps.grail.uploadTable.mockResolvedValueOnce({ discardedDuplicates: 0, records: 1 }).mockResolvedValueOnce({ discardedDuplicates: 0, records: 1 });
+    const res = await saveFlow(await request(), deps); // the request has 2 rows
+    expect(res).toMatchObject({ ok: false, code: 'FAILED', message: expect.stringMatching(/kept 1 of 2 rows/) });
+    expect(deps.meta.writeMeta).not.toHaveBeenCalled();
+  });
+
+  it('a column named like an Object.prototype member does not read the prototype', async () => {
+    const { deps } = makeDeps({ current: null, currentMeta: null });
+    const table: LookupTable = {
+      columns: [
+        { name: 'ip', type: 'string' },
+        { name: 'toString', type: 'string' },
+      ],
+      rows: [{ ip: 'a' }], // no own "toString" cell: it is null, not Object.prototype.toString
+    };
+    deps.grail.testPattern.mockResolvedValueOnce({
+      numberOfRecords: 1,
+      types: [{ indexRange: [0, 0], mappings: { ip: { type: 'string' } } }] as never,
+    });
+    const res = await saveFlow({ path: PATH, table, meta: { lookupField: 'ip' }, expectedHash: null }, deps);
+    expect(res).toMatchObject({ ok: true });
+    expect(deps.grail.uploadTable.mock.calls[0][1].rows).toEqual([{ ip: 'a' }]);
   });
 
   it('lookup upload failure -> FAILED', async () => {

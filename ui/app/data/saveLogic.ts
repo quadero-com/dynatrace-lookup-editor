@@ -64,8 +64,10 @@ export function resolveDescriptive(
   file: FileInfo | null,
 ): { displayName?: string; description?: string } {
   const out: { displayName?: string; description?: string } = {};
-  const displayName = meta?.displayName ?? file?.displayName ?? undefined;
-  const description = meta?.description ?? file?.description ?? undefined;
+  // The file's own values come first, like lookup_field: a name changed outside the app (or a save whose
+  // _meta write failed) is on the file, and a stale _meta must not bring the old name back on the next save.
+  const displayName = file?.displayName ?? meta?.displayName ?? undefined;
+  const description = file?.description ?? meta?.description ?? undefined;
   if (displayName !== undefined) out.displayName = displayName;
   if (description !== undefined) out.description = description;
   return out;
@@ -86,7 +88,7 @@ type AfterSave =
 /** After a save: keep the returned hash, or reload when the meta was not written (the hash would not match the server's). */
 export function afterSave(result: SaveResult): AfterSave {
   if (!result.ok) return { kind: 'error', code: result.code, message: result.message };
-  if (result.warnings.some((w) => w.startsWith('Metadata could not be saved'))) {
+  if (result.reloadNeeded) {
     return { kind: 'reload', warnings: result.warnings };
   }
   return { kind: 'saved', versionHash: result.versionHash, warnings: result.warnings };

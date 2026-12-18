@@ -3,6 +3,8 @@ import type { ResultNotification } from './complete';
 import type { QueryTypeBucket } from './types';
 
 const POLL_INTERVAL_MS = 500;
+/** App functions are cut off after about two minutes; a query that runs longer than this fails with a clear message. */
+export const QUERY_TIMEOUT_MS = 90_000;
 export const MAX_RESULT_RECORDS = 1_000_000;
 
 export interface FileInfo {
@@ -28,8 +30,17 @@ export async function runQuery(dql: string): Promise<QueryOutput> {
     requestToken?: string;
     result?: { records: unknown[]; types: QueryTypeBucket[]; metadata?: { grail?: { notifications?: ResultNotification[] } } };
   } = await queryExecutionClient.queryExecute({ body: { query: dql, maxResultRecords: MAX_RESULT_RECORDS } });
+  const deadline = Date.now() + QUERY_TIMEOUT_MS;
   while (res.state === 'NOT_STARTED' || res.state === 'RUNNING') {
     if (!res.requestToken) throw new Error('Query is running but no request token was returned');
+    if (Date.now() >= deadline) {
+      try {
+        await queryExecutionClient.queryCancel({ requestToken: res.requestToken });
+      } catch {
+        // best effort: the timeout below is what matters
+      }
+      throw new Error(`Query did not finish within ${QUERY_TIMEOUT_MS / 1000} seconds`);
+    }
     await sleep(POLL_INTERVAL_MS);
     const polled = await queryExecutionClient.queryPoll({ requestToken: res.requestToken });
     res = { requestToken: res.requestToken, ...polled };

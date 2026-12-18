@@ -18,6 +18,8 @@ describe('isValidLookupPath', () => {
     expect(isValidLookupPath('/lookups/a b')).toBe(false);
     expect(isValidLookupPath('/other/a/b')).toBe(false);
     expect(isValidLookupPath('/lookups//a')).toBe(false);
+    expect(isValidLookupPath('/lookupsX/a')).toBe(false);
+    expect(isValidLookupPath('/lookups-old/a/b')).toBe(false);
     expect(isValidLookupPath('/lookups/_/a')).toBe(false);
     expect(isValidLookupPath('/lookups/a/' + 'x'.repeat(500))).toBe(false);
   });

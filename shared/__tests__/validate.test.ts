@@ -66,3 +66,9 @@ describe('duplicateKeys', () => {
     expect(duplicateKeys([{ k: 1 }, { k: 2 }], 'k')).toEqual([]);
   });
 });
+
+describe('duplicateKeys with a key column named like an Object.prototype member', () => {
+  it('a row without its own key counts as empty', () => {
+    expect(duplicateKeys([{ toString: 'a' }, {}], 'toString')).toEqual([1]);
+  });
+});

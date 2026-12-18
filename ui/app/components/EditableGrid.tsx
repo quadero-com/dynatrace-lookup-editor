@@ -24,7 +24,7 @@ import Colors from "@dynatrace/strato-design-tokens/colors";
 import Spacings from "@dynatrace/strato-design-tokens/spacings";
 import type { Cell, Column } from "../../../shared/types";
 import type { CellDraft } from "../data/cellDrafts";
-import { cellKey, type EditorRow } from "../data/editorModel";
+import { cellAriaLabel, cellKey, type EditorRow } from "../data/editorModel";
 import { isInlineEditable, multilinePreview } from "../data/multiline";
 import { MultilineDialog } from "./MultilineDialog";
 
@@ -137,7 +137,7 @@ const EditableCell = memo(function EditableCell({
     >
       <FormField>
         <TextInput
-          aria-label={`${column.name}, row ${rowId}${changed ? ", changed" : ""}`}
+          aria-label={cellAriaLabel(column.name, ctx.rowNumbers.get(rowId), changed)}
           value={draft ? draft.text : displayText(value)}
           placeholder={isNull ? "null" : undefined}
           readOnly={ctx.readOnly}

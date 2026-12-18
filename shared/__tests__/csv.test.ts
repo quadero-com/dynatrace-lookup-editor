@@ -74,3 +74,36 @@ describe('formula neutralization', () => {
     expect(parseCsv("v\r\n'plain\r\n").rows[0].v).toBe("'plain");
   });
 });
+
+describe('formula neutralization by column type (#2)', () => {
+  it('does not prefix negative longs or other non-string columns', () => {
+    const out = toCsv({
+      columns: [{ name: 'n', type: 'long' }, { name: 's', type: 'string' }, { name: 'd', type: 'double' }],
+      rows: [{ n: '-5', s: '-5', d: -1.5 }],
+    });
+    expect(out).toBe("n,s,d\r\n-5,'-5,-1.5\r\n");
+  });
+});
+
+describe('unneutralize option (#6)', () => {
+  it('keeps a leading apostrophe on foreign data when switched off', () => {
+    expect(parseCsv("v\n'-tag'\n'@home\n", { unneutralize: false }).rows).toEqual([{ v: "'-tag'" }, { v: "'@home" }]);
+  });
+  it('removes it by default, so the own export round-trips', () => {
+    expect(parseCsv("v\n'-tag'\n").rows).toEqual([{ v: "-tag'" }]);
+  });
+});
+
+describe('blank lines (#8)', () => {
+  it('skips blank lines in files with several columns', () => {
+    expect(parseCsv('a,b\n1,2\n\n3,4\n\n\n').rows).toEqual([{ a: '1', b: '2' }, { a: '3', b: '4' }]);
+    expect(parseCsv('a,b\r\n1,2\r\n\r\n').rows).toEqual([{ a: '1', b: '2' }]);
+  });
+  it('still rejects a ragged non-blank row', () => {
+    expect(() => parseCsv('a,b\n1\n')).toThrow(/row 2 has 1 fields/);
+  });
+  it('keeps a blank line as a null row in a one-column file, so toCsv round-trips', () => {
+    const t = { columns: [{ name: 'a', type: 'string' as const }], rows: [{ a: 'x' }, { a: null }] };
+    expect(parseCsv(toCsv(t)).rows).toEqual(t.rows);
+  });
+});

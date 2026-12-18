@@ -47,13 +47,33 @@ describe('importCsv', () => {
   });
 });
 
+const bytes = (b: number[] | Uint8Array) => async () => new Uint8Array(b).buffer;
+
 describe('readCsvFile', () => {
   it('reads a file up to the limit', async () => {
-    await expect(readCsvFile({ size: 3, text: async () => 'a,b' })).resolves.toBe('a,b');
+    await expect(readCsvFile({ size: 3, arrayBuffer: bytes([97, 44, 98]) })).resolves.toBe('a,b');
   });
   it('refuses a larger file without reading it', async () => {
-    const text = jest.fn(async () => '');
-    await expect(readCsvFile({ size: MAX_IMPORT_BYTES + 1, text })).rejects.toThrow(/too large/);
-    expect(text).not.toHaveBeenCalled();
+    const arrayBuffer = jest.fn(bytes([]));
+    await expect(readCsvFile({ size: MAX_IMPORT_BYTES + 1, arrayBuffer })).rejects.toThrow(/too large/);
+    expect(arrayBuffer).not.toHaveBeenCalled();
+  });
+  it('reads UTF-8 with accents', async () => {
+    const data = new TextEncoder().encode('caf\u00e9');
+    await expect(readCsvFile({ size: data.length, arrayBuffer: bytes(data) })).resolves.toBe('caf\u00e9');
+  });
+  it('refuses Windows-1252 text instead of importing replacement characters', async () => {
+    const data = [0x63, 0x61, 0x66, 0xe9]; // "café" in Windows-1252
+    await expect(readCsvFile({ size: 4, arrayBuffer: bytes(data) })).rejects.toThrow(/not valid UTF-8/);
+  });
+});
+
+describe('importCsv options', () => {
+  it('keeps a leading apostrophe with unneutralize: false', () => {
+    expect(importCsv("ip\n'-x\n", existing, { unneutralize: false }).rows).toEqual([{ ip: "'-x" }]);
+    expect(importCsv("ip\n'-x\n", existing).rows).toEqual([{ ip: '-x' }]);
+  });
+  it('skips blank lines in a multi-column file', () => {
+    expect(importCsv('ip,port\na,1\n\n', existing).rows).toEqual([{ ip: 'a', port: '1' }]);
   });
 });

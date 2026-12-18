@@ -1,4 +1,4 @@
-import { normalizeLong, normalizeTimestamp } from './serialize';
+import { cellOf, normalizeLong, normalizeTimestamp } from './serialize';
 import type { Cell, ColumnType, LookupMeta, Row } from './types';
 
 export const MAX_DISPLAY_NAME = 200;
@@ -59,7 +59,7 @@ export function duplicateKeys(rows: Row[], lookupField: string): number[] {
   const seen = new Set<string>();
   const out: number[] = [];
   rows.forEach((r, i) => {
-    const v = r[lookupField];
+    const v = cellOf(r, lookupField);
     if (v === null || v === undefined) {
       out.push(i);
       return;

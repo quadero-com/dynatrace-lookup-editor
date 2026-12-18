@@ -1,5 +1,7 @@
 import type { LookupTable } from '../../../../shared/types';
 import {
+  cellAriaLabel,
+  reloadProblem,
   addColumn,
   addRow,
   changedCells,
@@ -163,5 +165,32 @@ describe('replaceContents', () => {
     expect(m.nextId).toBe(4);
     expect(hasChanges(base, m)).toBe(true);
     expect(changedCells(base, m).size).toBe(2);
+  });
+});
+
+describe('cellAriaLabel', () => {
+  it('uses the visible row number and marks changed cells', () => {
+    expect(cellAriaLabel('ip', 12, false)).toBe('ip, row 12');
+    expect(cellAriaLabel('ip', 3, true)).toBe('ip, row 3, changed');
+    expect(cellAriaLabel('ip', undefined, false)).toBe('ip, row ?');
+  });
+});
+
+describe('reloadProblem', () => {
+  it('is null while loading and after a successful load', () => {
+    expect(reloadProblem({ state: 'loading' }, '/lookups/a')).toBeNull();
+    expect(reloadProblem({ state: 'done', result: { status: 'ok' } }, '/lookups/a')).toBeNull();
+  });
+  it('reports a deleted lookup, an uneditable path and a failed load', () => {
+    expect(reloadProblem({ state: 'done', result: { status: 'missing' } }, '/lookups/a')).toMatchObject({
+      variant: 'warning',
+      title: 'Lookup not found',
+    });
+    expect(reloadProblem({ state: 'done', result: { status: 'invalid' } }, '/lookups/a')?.title).toMatch(/cannot be edited/);
+    expect(reloadProblem({ state: 'error', message: 'boom' }, '/lookups/a')).toEqual({
+      variant: 'critical',
+      title: 'The lookup could not be reloaded',
+      message: 'boom',
+    });
   });
 });

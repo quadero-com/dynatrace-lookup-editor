@@ -104,7 +104,12 @@ export const Overview = () => {
 
       <DataTable data={filtered} columns={columns} rowId={(r) => r.path} loading={isLoading} sortable resizable fullWidth variant={{ rowDensity: 'default', verticalAlignment: 'center' }}>
         <DataTable.EmptyState>
-          {search ? (
+          {error ? (
+            <EmptyState size="small" preset="no-result">
+              <EmptyState.Title>No lookups to show</EmptyState.Title>
+              <EmptyState.Details>The list could not be loaded, see the message above.</EmptyState.Details>
+            </EmptyState>
+          ) : search ? (
             <EmptyState size="small" preset="no-result">
               <EmptyState.Title>No lookups match your search</EmptyState.Title>
               <EmptyState.Details>Try a different path, name or description.</EmptyState.Details>

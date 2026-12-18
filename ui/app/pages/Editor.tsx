@@ -37,6 +37,7 @@ import {
   hasChanges,
   modelFromTable,
   modelToTable,
+  reloadProblem,
   renameColumn,
   replaceContents,
   setCell,
@@ -152,6 +153,8 @@ export function Editor({ path, initialNew }: { path: string; initialNew: NewLook
   const [selectedRows, setSelectedRows] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<ActionError | null>(null);
+  // A failed CSV import has its own banner: it must not replace a save conflict (with its Reload/Export actions).
+  const [importError, setImportError] = useState<string | null>(null);
   const [columnDialog, setColumnDialog] = useState<ColumnDialogMode | null>(null);
   const [askKey, setAskKey] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -179,10 +182,13 @@ export function Editor({ path, initialNew }: { path: string; initialNew: NewLook
     setDrafts(new Map());
     setSelectedRows({});
     setActionError(null);
+    setImportError(null);
   }, [load]);
 
   const doReload = useCallback(() => {
     allowLeave.current = false;
+    // The result of the reload is shown instead (reloadProblem), so the conflict banner that led here goes away.
+    setActionError(null);
     if (initialNew) navigate(`/edit${path}`, { replace: true, state: null });
     void reload();
   }, [initialNew, navigate, path, reload]);
@@ -303,6 +309,7 @@ export function Editor({ path, initialNew }: { path: string; initialNew: NewLook
 
   const onImport = async (file: File | undefined) => {
     if (!file || !session) return;
+    setImportError(null);
     try {
       const table = importCsv(await readCsvFile(file), session.model.columns);
       const lookupField = session.lookupField && table.columns.some((c) => c.name === session.lookupField) ? session.lookupField : null;
@@ -311,7 +318,7 @@ export function Editor({ path, initialNew }: { path: string; initialNew: NewLook
       setSelectedRows({});
       showToast({ type: 'success', title: 'CSV imported', message: `${table.rows.length} rows replace the current contents. Save to keep them.` });
     } catch (e) {
-      setActionError({ code: 'INVALID', message: errorText(e), title: 'CSV import failed' });
+      setImportError(errorText(e));
     }
   };
 
@@ -449,6 +456,7 @@ export function Editor({ path, initialNew }: { path: string; initialNew: NewLook
   }
 
   const { model } = session;
+  const problem = reloadProblem(load, path);
   const title = session.descriptive.displayName || path;
 
   return (
@@ -529,6 +537,24 @@ export function Editor({ path, initialNew }: { path: string; initialNew: NewLook
         </MessageContainer>
       )}
 
+      {problem && (
+        <MessageContainer variant={problem.variant}>
+          <MessageContainer.Title>{problem.title}</MessageContainer.Title>
+          <MessageContainer.Description>{problem.message}</MessageContainer.Description>
+          <MessageContainer.Actions>
+            <Button onClick={() => void reload()}>Try again</Button>
+            <Button onClick={onExport}>Export my version as CSV</Button>
+          </MessageContainer.Actions>
+        </MessageContainer>
+      )}
+
+      {importError && (
+        <MessageContainer variant="critical" onDismiss={() => setImportError(null)}>
+          <MessageContainer.Title>CSV import failed</MessageContainer.Title>
+          <MessageContainer.Description>{importError}</MessageContainer.Description>
+        </MessageContainer>
+      )}
+
       {actionError && (
         <MessageContainer variant="critical" onDismiss={() => setActionError(null)}>
           <MessageContainer.Title>{actionError.title ?? saveErrorTitle(actionError.code)}</MessageContainer.Title>
@@ -600,7 +626,7 @@ export function Editor({ path, initialNew }: { path: string; initialNew: NewLook
           onCancel={() => setAskKey(false)}
           onConfirm={(field) => {
             setAskKey(false);
-            setSession({ ...session, lookupField: field });
+            // The key is stored by save() once it succeeded; a failed save lets the user choose another key.
             void save(field);
           }}
         />

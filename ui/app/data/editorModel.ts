@@ -134,3 +134,42 @@ export function replaceContents(m: EditorModel, table: LookupTable): EditorModel
     nextId: m.nextId + table.rows.length,
   };
 }
+
+/** Screen reader label of a grid cell: the visible row number, not the internal row id. */
+export function cellAriaLabel(column: string, rowNumber: number | undefined, changed: boolean): string {
+  return `${column}, row ${rowNumber ?? '?'}${changed ? ', changed' : ''}`;
+}
+
+/** A load result as the editor sees it (see useLookup). */
+export type ReloadState =
+  | { state: 'loading' }
+  | { state: 'error'; message: string }
+  | { state: 'done'; result: { status: string } };
+
+export interface ReloadProblem {
+  variant: 'critical' | 'warning';
+  title: string;
+  message: string;
+}
+
+/**
+ * What to tell the user when a (re)load did not produce a lookup while edits are open: the lookup is gone,
+ * no longer editable, or the load failed. Null while loading or when the load worked.
+ */
+export function reloadProblem(load: ReloadState, path: string): ReloadProblem | null {
+  if (load.state === 'error') {
+    return { variant: 'critical', title: 'The lookup could not be reloaded', message: load.message };
+  }
+  if (load.state !== 'done') return null;
+  if (load.result.status === 'missing') {
+    return {
+      variant: 'warning',
+      title: 'Lookup not found',
+      message: `No lookup exists at ${path} anymore; it was deleted by someone else. Your changes are still here: export them as CSV to keep them.`,
+    };
+  }
+  if (load.result.status === 'invalid') {
+    return { variant: 'warning', title: 'This path cannot be edited', message: `${path} is not an editable lookup path.` };
+  }
+  return null;
+}

@@ -105,7 +105,12 @@ export function NewLookupDialog({ onDismiss, onCreate }: NewLookupDialogProps) {
           columns: parsed.columns,
           lookupField: key ?? "",
         });
-    if (source === "csv" && !csv) errs.push({ field: "csv", message: "Choose a CSV file" });
+    if (source === "csv" && !csv) {
+      // No file yet: "Add at least one column" would only confuse, the file is what is missing.
+      const rest = errs.filter((e) => e.field !== "columns");
+      errs.length = 0;
+      errs.push(...rest, { field: "csv", message: "Choose a CSV file" });
+    }
     // In CSV mode the columns input is not visible, so its errors belong to the CSV file.
     setErrors(source === "csv" ? errs.map((e) => (e.field === "columns" ? { ...e, field: "csv" } : e)) : errs);
     if (errs.length > 0 || !key) return;
@@ -189,7 +194,12 @@ export function NewLookupDialog({ onDismiss, onCreate }: NewLookupDialogProps) {
               type="file"
               accept=".csv,text/csv"
               style={{ display: "none" }}
-              onChange={(e) => void onFile(e.target.files?.[0])}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                // Reset so that choosing the same (corrected) file again triggers onChange.
+                e.target.value = "";
+                void onFile(file);
+              }}
             />
             <Button onClick={() => fileInput.current?.click()}>
               Choose CSV file
@@ -221,7 +231,6 @@ export function NewLookupDialog({ onDismiss, onCreate }: NewLookupDialogProps) {
               ))}
             </Select.Content>
           </Select>
-          <FieldError message={errorFor("key")} />
         </FormField>
       </Flex>
     </Modal>

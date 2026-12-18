@@ -1,3 +1,4 @@
+import { cellOf } from './serialize';
 import type { Column, LookupTable, Row } from './types';
 
 /**
@@ -12,12 +13,24 @@ function unneutralize(v: string | null): string | null {
   return v !== null && v.startsWith("'") && FORMULA_START.test(v) ? v.slice(1) : v;
 }
 
+export interface ParseCsvOptions {
+  /**
+   * Remove the apostrophe toCsv adds before formula-like text (default true, so an export of this app imports back
+   * unchanged). Pass false for files from other tools: there a leading apostrophe is part of the data, and
+   * `'-tag` would otherwise lose its first character.
+   */
+  unneutralize?: boolean;
+}
+
 /**
  * RFC 4180 parser. All columns are `string`.
  * An unquoted empty field is null, a quoted empty field ("") is the empty string,
  * so toCsv(parseCsv(x)) keeps the null / '' distinction.
+ * Blank lines are skipped when the header has more than one column. In a one-column file a blank line is a
+ * row with an empty (null) value, because toCsv writes such a row as a blank line.
  */
-export function parseCsv(text: string): { columns: Column[]; rows: Row[] } {
+export function parseCsv(text: string, options: ParseCsvOptions = {}): { columns: Column[]; rows: Row[] } {
+  const undo = options.unneutralize === false ? (v: string | null) => v : unneutralize;
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   type Field = string | null;
   const records: Field[][] = [];
@@ -75,34 +88,39 @@ export function parseCsv(text: string): { columns: Column[]; rows: Row[] } {
   if (pending) endRecord();
 
   if (records.length === 0) throw new Error('Invalid CSV: no header row');
-  const header = records[0].map((h) => unneutralize(h) ?? '');
+  const header = records[0].map((h) => undo(h) ?? '');
   if (new Set(header).size !== header.length) throw new Error('Invalid CSV: duplicate column names in header');
   const columns: Column[] = header.map((name) => ({ name, type: 'string' }));
-  const rows: Row[] = records.slice(1).map((r, idx) => {
+  const rows: Row[] = [];
+  records.slice(1).forEach((r, idx) => {
+    if (header.length > 1 && r.length === 1 && r[0] === null) return; // blank line
     if (r.length !== header.length) {
       throw new Error(`Invalid CSV: row ${idx + 2} has ${r.length} fields, expected ${header.length}`);
     }
     const row: Row = {};
     header.forEach((h, j) => {
       // defineProperty: a header such as __proto__ must become a plain own key (importCsv refuses it later).
-      Object.defineProperty(row, h, { value: unneutralize(r[j]), enumerable: true, writable: true, configurable: true });
+      Object.defineProperty(row, h, { value: undo(r[j]), enumerable: true, writable: true, configurable: true });
     });
-    return row;
+    rows.push(row);
   });
   return { columns, rows };
 }
 
-function field(v: string | number | boolean | null | undefined): string {
+function field(v: string | number | boolean | null | undefined, neutralize: boolean): string {
   if (v === null || v === undefined) return '';
   let s = String(v);
-  if (typeof v === 'string' && FORMULA_START.test(s)) s = `'${s}`;
+  if (neutralize && typeof v === 'string' && FORMULA_START.test(s)) s = `'${s}`;
   if (s === '' || /[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }
 
-/** CRLF line endings; null -> empty field, '' -> "". Text that looks like a formula is neutralized (see FORMULA_START). */
+/**
+ * CRLF line endings; null -> empty field, '' -> "". Text in `string` columns that looks like a formula is
+ * neutralized (see FORMULA_START). Other types are written as stored: a long is held as a string, and `-5` is a number.
+ */
 export function toCsv(table: LookupTable): string {
-  const lines = [table.columns.map((c) => field(c.name)).join(',')];
-  for (const r of table.rows) lines.push(table.columns.map((c) => field(r[c.name])).join(','));
+  const lines = [table.columns.map((c) => field(c.name, true)).join(',')];
+  for (const r of table.rows) lines.push(table.columns.map((c) => field(cellOf(r, c.name), c.type === 'string')).join(','));
   return lines.join('\r\n') + '\r\n';
 }
